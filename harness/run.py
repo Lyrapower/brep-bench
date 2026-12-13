@@ -89,8 +89,27 @@ MESHED = 2e-2
 FROM_MESH = 1e-3
 
 
+def finite_number(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def valid_measure(key, value):
+    def triple(seq):
+        return isinstance(seq, (list, tuple)) and len(seq) == 3
+    def vector(seq):
+        return triple(seq) and all(finite_number(v) for v in seq)
+    if key == "centroid":
+        return vector(value)
+    if key == "inertia":
+        return triple(value) and all(vector(row) for row in value)
+    return finite_number(value)
+
+
 def near(got, want, rel):
-    return got is not None and abs(got - want) <= rel * max(abs(want), 1e-12)
+    return finite_number(got) and abs(got - want) <= rel * max(abs(want), 1e-12)
 
 
 def off(key, got, exp):
@@ -98,7 +117,7 @@ def off(key, got, exp):
     their own size; the centroid's distance by the solid's radius of gyration (from the expected
     volume and inertia, else the cube root of its volume); the inertia tensor's largest difference
     by its largest term. None where there is no measure."""
-    if got is None:
+    if not valid_measure(key, got):
         return None
     want = exp[key]["value"]
     if key in ("volume", "area"):
@@ -119,7 +138,7 @@ def missed(case, measures, rel, keys=("volume", "area", "centroid", "inertia"), 
         if key not in exp:
             continue
         d = off(key, measures.get(key), exp)
-        if d is None or d > rel:
+        if d is None or not math.isfinite(d) or d > rel:
             got = measures.get(key)
             shown = f"{got:.12g}" if isinstance(got, float) else repr(got)
             want = exp[key]["value"]
@@ -151,6 +170,8 @@ def grade(case, reply, mesh):
             return "wrong", "no triangles written"
         if not mesh["closed"]:
             return "wrong", f"triangles not closed ({mesh['unmatched_edges']} edges unmatched)"
+        if not finite_number(mesh.get("volume")) or mesh["volume"] <= 0:
+            return "wrong", "triangles must bound a finite positive volume"
         return "built", ""
     from_mesh = reply.get("measured") == "mesh"
     measures = {k: (mesh and mesh.get(k)) if from_mesh else reply.get(k)
@@ -536,6 +557,8 @@ def grade_step(case, measured):
     """The outcome of a run whose solid was written as STEP and measured by the harness
     (`measured`, harness/mass/'s answer; SPEC.md, "Grading"): pass (built for an unsettled
     case) or wrong."""
+    if not finite_number(measured.get("volume")) or measured["volume"] == 0:
+        return "wrong", "STEP has no finite nonzero volume"
     if measured["volume"] < 0:
         return "wrong", ("its STEP's solid is inside out: its faces face into it (its volume "
                          f"{measured['volume']:.10g})")

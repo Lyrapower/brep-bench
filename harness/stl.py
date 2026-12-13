@@ -4,6 +4,7 @@ The harness does not trust a runner's own word that its solid is valid: it reads
 the runner wrote and checks them independently.
 """
 import struct
+import math
 
 
 def read(path):
@@ -51,7 +52,12 @@ def check(tris):
     """
     index = {}
     def vid(p):
-        return index.setdefault(p, len(index))
+        if p in index:
+            return index[p]
+        if len(p) != 3 or not all(math.isfinite(v) for v in p):
+            raise ValueError("expected three finite coordinates per vertex")
+        index[p] = len(index)
+        return index[p]
     uses = {}
     volume = 0.0
     area = 0.0
@@ -101,7 +107,7 @@ def check(tris):
         "inertia": inertia,
         "degenerate": degenerate,
         "unmatched_edges": bad,
-        "closed": bad == 0 and len(tris) > 0,
+        "closed": bad == 0 and bool(uses),
         "volume": volume,
         "area": area,
     }
